@@ -624,6 +624,34 @@
         };
       })();
     </script>
+    <!-- The shared SmartDrugDiscovery footer, one row: the app's name, the AI note, and the
+         Terms of Use, Privacy Policy and Contact links every SDD app shows (from
+         public.smartdrugdiscovery.org/shell/v1/apps.json). The two links inside are only
+         shown until the footer's script has loaded. -->
+    <sdd-site-footer app="spinner" compact theme="light"
+      disclaimer="Research software. Results are computed from the network you load, and AI help can be wrong. Not medical advice.">
+      <a href="https://www.smartdrugdiscovery.org/terms">Terms of Use</a>
+      <a href="https://www.smartdrugdiscovery.org/privacy">Privacy Policy</a>
+    </sdd-site-footer>
+    <script type="module" src="https://public.smartdrugdiscovery.org/shell/v1/sdd-site-footer.js"></script>
     <script src="app.js"></script>
+    <script>
+      // Keep the footer's light/dark look with SPINNER's own theme switch (body[data-theme]).
+      (function () {
+        var footer = document.querySelector("sdd-site-footer");
+        if (!footer) return;
+        function sync() {
+          footer.setAttribute("theme", document.body.dataset.theme === "dark" ? "dark" : "light");
+        }
+        sync();
+        new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ["data-theme"] });
+        // The footer's height, so the bars pinned to the bottom of the window can sit above it.
+        function measure() {
+          document.body.style.setProperty("--sdd-footer-h", footer.offsetHeight + "px");
+        }
+        measure();
+        if (window.ResizeObserver) new ResizeObserver(measure).observe(footer);
+      })();
+    </script>
   </body>
 </html>

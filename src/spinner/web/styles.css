@@ -2517,3 +2517,42 @@ body[data-theme="dark"] .nodeTable th {
   .settingsPopover { top: 64px; left: 8px; right: 8px; width: auto; max-height: calc(100% - 80px); }
   .settingsGrid .filterGroup { grid-template-columns: 1fr; }
 }
+
+/* ===================== SDD SITE FOOTER ===================== */
+/* The shared SmartDrugDiscovery footer (<sdd-site-footer compact>, one row). On wide
+   screens the workspace gives up the footer's height so both fit the window; below
+   1181px the page already scrolls, and the footer simply comes last. */
+sdd-site-footer {
+  display: block;
+  --sdd-launcher-gap: 0px;
+  --sdd-gutter: 20px;
+}
+sdd-site-footer:not(:defined) {
+  padding: 10px 20px;
+  font-size: 12px;
+  color: var(--muted);
+}
+sdd-site-footer:not(:defined) a { margin-right: 16px; color: inherit; }
+/* Below 1181px the page scrolls and the collapsed results bar stays pinned to the
+   bottom of the window: leave its height under the footer so the links stay visible. */
+@media (max-width: 1180px) {
+  body:has(.resultsPanel.collapsed) > sdd-site-footer { margin-bottom: 46px; }
+}
+@media (min-width: 1181px) {
+  body {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    min-height: 0;
+  }
+  .workspace.topbarless {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
+  body > sdd-site-footer { flex: none; }
+  /* Things pinned to the bottom of the window sit just above the footer
+     (--sdd-footer-h is the footer's measured height, set by index.html). */
+  .resultsPanel.collapsed { bottom: var(--sdd-footer-h, 0px); }
+  .assistantFab { bottom: calc(22px + var(--sdd-footer-h, 0px)); }
+}
