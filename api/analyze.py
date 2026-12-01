@@ -6,7 +6,9 @@ a Retry-After header. Requests that carry a valid developer API key (lab members
 and smartdrugdiscovery.org partners) bypass the limit entirely.
 
 Developer keys live in the SPINNER_API_KEYS environment variable, comma
-separated. Each entry is one of:
+separated, and in any extra variable whose name starts with SPINNER_API_KEYS_
+(e.g. SPINNER_API_KEYS_SDD_TARGETS for one partner, so that partner can be added
+or revoked without retyping the shared list). Each entry is one of:
 
     key
     key:label
@@ -20,6 +22,8 @@ working) so a typo can never lock everyone out.
 
 Configuration (Vercel environment variables, all optional):
   SPINNER_API_KEYS          Developer keys (see format above).
+  SPINNER_API_KEYS_<NAME>   More developer keys, same format, one variable per
+                            partner (optional).
   SPINNER_RATE_LIMIT        Requests/hour for anonymous callers (default 100).
   UPSTASH_REDIS_REST_URL    Upstash Redis REST URL — enables rate limiting.
   UPSTASH_REDIS_REST_TOKEN  Upstash Redis REST token.
@@ -55,8 +59,15 @@ def _rate_limit() -> int:
 
 
 def _key_registry() -> dict:
-    """Map developer api_key -> expiry (datetime.date) or None (never expires)."""
-    raw = os.environ.get("SPINNER_API_KEYS", "")
+    """Map developer api_key -> expiry (datetime.date) or None (never expires).
+
+    Reads SPINNER_API_KEYS plus every SPINNER_API_KEYS_<NAME> variable, in name
+    order, so a partner key can live in its own variable.
+    """
+    names = ["SPINNER_API_KEYS"] + sorted(
+        n for n in os.environ if n.startswith("SPINNER_API_KEYS_")
+    )
+    raw = ",".join(os.environ.get(n, "") for n in names)
     reg = {}
     for part in raw.split(","):
         part = part.strip()
