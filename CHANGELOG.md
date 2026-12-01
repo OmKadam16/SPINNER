@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.145 - 2026-12-01
+
+Developer keys can also live in one variable per partner.
+
+- Besides `SPINNER_API_KEYS`, the key check now reads every variable named
+  `SPINNER_API_KEYS_<NAME>` (same `key`, `key:label` or `key:label:YYYY-MM-DD`
+  format). A partner such as SDD Targets gets `SPINNER_API_KEYS_SDD_TARGETS`, so
+  adding or revoking that partner never means retyping the shared list, which
+  Vercel cannot show once it is stored as a sensitive variable.
 ## 1.144 - 2026-11-27
 
 Rate limiter also reads Vercel KV / Upstash integration env names.

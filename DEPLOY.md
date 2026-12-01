@@ -50,7 +50,13 @@ X-API-Key: spnr_AbC...
 # or
 Authorization: Bearer spnr_AbC...
 ```
-Add/revoke a key by editing `SPINNER_API_KEYS` and redeploying. Keys are secrets —
+A partner can instead get its own variable, `SPINNER_API_KEYS_<NAME>` (same
+format), for example `SPINNER_API_KEYS_SDD_TARGETS`. Vercel cannot show a
+sensitive value once saved, so a separate variable lets you add or revoke one
+partner without retyping the shared list.
+
+Add/revoke a key by editing `SPINNER_API_KEYS` (or deleting that partner's
+variable) and redeploying. Keys are secrets —
 never commit them; they live only in Vercel env vars.
 
 ## 4. Deploy
