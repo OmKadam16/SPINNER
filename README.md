@@ -29,6 +29,12 @@ force-directed and organic alternatives in the browser.
 - Score edges with WIPER1 or WIPER2 (with optional WIPER1 novel-edge expansion) and nodes with the real WINNER Python package.
 - Honor the **Iterations** input as a hard cap on the force layout — no ticks skipped.
 
+### Start from proteins
+- Type a few gene symbols in **Start from proteins** (Build panel) and SPINNER fetches their STRING neighbourhood, then scores it with WIPER and WINNER. Your proteins are the seeds: they get a ring and are marked `S` for WINNER, every other node `E`. WINNER's current `run_winner` does not use the S/E labels when scoring, so seeds currently change the labels and display (rings, Seed column) but not the WINNER scores; the labels are passed through so scoring can use them once WINNER does.
+- Optional **Include AI predictions**: when the server has `SPINNER_PPI_PREDICTOR_URL` set, AI-predicted interactions are added as dashed edges and AI scores appear beside the STRING scores.
+- Select a protein to see its name, description, UniProt and STRING links, and an AlphaFold 3D structure coloured by confidence.
+- The Assistant understands `start from TP53, KRAS, EGFR`, `add BRCA1`, `structure TP53`, `why TP53` and `show AI edges` with no language model.
+
 ### Map-first network explorer
 - Google-Maps-style canvas: floating search box top-left, gear + fullscreen top-right, `+ / −` zoom stack bottom-right.
 - Gridded SVG canvas (20 px fine, 100 px major) that pans and zooms with the graph in both light and dark themes.
@@ -63,7 +69,7 @@ force-directed and organic alternatives in the browser.
 ### Reliability
 - Client-side `/api/analyze` fallback synthesizes plausible WIPER1 / WIPER2 / path-load values when the Python backend is unreachable, so static previews still render a network.
 
-See [`CHANGELOG.md`](CHANGELOG.md) for the full release notes (current: 1.110).
+See [`CHANGELOG.md`](CHANGELOG.md) for the full release notes (current: 1.146).
 
 ## How SPINNER Uses WINNER and WIPER
 
@@ -196,12 +202,17 @@ curl -s http://127.0.0.1:8765/api/analyze \
 ```
 
 Request body: `text` (required), `iterations` (default 80), `includeNovel`
-(default false), `device` (default `"cpu"`), `maxPathsPerPair` (default 1024).
+(default false), `device` (default `"cpu"`), `maxPathsPerPair` (default 1024),
+`seeds` (optional list of node names that are the seeds).
 The response has `nodes`, `edges`, and a `summary` carrying
 `wiper1Available` / `wiper2Available` / `winnerAvailable` flags and, on dense
 graphs where an engine is skipped, a `summary.warnings` array — the request
 still returns `200` with raw edges plus whatever scored. Full schema in
 [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
+
+`POST /api/expand` builds the edge list for you from a few proteins (STRING,
+plus AI predictions when configured) and returns it in a form `/api/analyze`
+accepts; see [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
 
 ## License
 

@@ -1,0 +1,29 @@
+[
+ {
+  "queryIndex": 0,
+  "queryItem": "TP53",
+  "stringId": "9606.ENSP00000269305",
+  "ncbiTaxonId": 9606,
+  "taxonName": "Homo sapiens",
+  "preferredName": "TP53",
+  "annotation": "Cellular tumor antigen p53; Acts as a tumor suppressor in many tumor types; induces growth arrest or apoptosis depending on the physiological circumstances and "
+ },
+ {
+  "queryIndex": 1,
+  "queryItem": "KRAS",
+  "stringId": "9606.ENSP00000256078",
+  "ncbiTaxonId": 9606,
+  "taxonName": "Homo sapiens",
+  "preferredName": "KRAS",
+  "annotation": "GTPase KRas, N-terminally processed; Ras proteins bind GDP/GTP and possess intrinsic GTPase activity. Plays an important role in the regulation of cell prolifer"
+ },
+ {
+  "queryIndex": 2,
+  "queryItem": "EGFR",
+  "stringId": "9606.ENSP00000275493",
+  "ncbiTaxonId": 9606,
+  "taxonName": "Homo sapiens",
+  "preferredName": "EGFR",
+  "annotation": "Epidermal growth factor receptor; Receptor tyrosine kinase binding ligands of the EGF family and activating several signaling cascades to convert extracellular "
+ }
+]

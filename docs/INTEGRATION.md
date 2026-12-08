@@ -4,7 +4,8 @@ This guide is for developers of a **third-party tool** who want to pass a
 network into SPINNER as part of a larger workflow — either to let users explore
 it visually, or to score it programmatically.
 
-There are two integration surfaces:
+There are two integration surfaces (a third endpoint, `/api/expand`, builds the
+edge list from proteins; see section 3):
 
 1. **Deep-link the explorer** — open the SPINNER UI with data attached; it
    loads and analyzes on boot. Best for "Open in SPINNER" buttons and embedded
@@ -170,6 +171,7 @@ precomputing results before a deep-link.
 | `includeNovel` | boolean | false | Include WIPER1 novel candidate edges. |
 | `device` | string | `"cpu"` | `cpu` / `auto` / `cuda` / `mps`. |
 | `maxPathsPerPair` | number | 1024 | Cap on tied shortest paths enumerated per node pair (bounds WIPER2 cost on dense graphs). |
+| `seeds` | string[] | — | Nodes the network was built around. They are `S` for WINNER, all others `E`, and node records gain `isSeed`. Unknown names are ignored; omit for the previous behaviour. WINNER's current `run_winner` does not use the S/E labels when scoring, so seeds currently change the labels and display (`isSeed`) but not the WINNER scores; the labels are passed through so scoring can use them once WINNER does. |
 
 All responses include `Access-Control-Allow-Origin: *` and the server answers
 `OPTIONS` preflight, so browser clients can call it cross-origin.
@@ -281,7 +283,75 @@ error — that path returns `200` with warnings as above.
 
 ---
 
-## 3. Hand off to GeneTerrain (drug-target map)
+## 3. Build a network from proteins (`POST /api/expand`)
+
+Turn a few gene symbols into a scored-ready network without preparing an edge
+list. Seeds are resolved and expanded with STRING; UniProt supplies accessions
+and protein names. Pass the returned `text` and `seeds` to `/api/analyze`.
+
+### Request
+
+| Field | Type | Default | Notes |
+| --- | --- | --- | --- |
+| `proteins` | string or string[] | — | **Required.** Symbols separated by commas, spaces or new lines. At most 50. |
+| `addNodes` | number | 10 | Neighbours STRING adds around the seeds (0 to 100). |
+| `minScore` | number | 0.7 | Minimum STRING combined score, 0 to 1. |
+| `species` | number | 9606 | NCBI taxon id. |
+| `includeAi` | boolean | false | Add AI-predicted interactions. Needs `SPINNER_PPI_PREDICTOR_URL` on the server; otherwise `400`. |
+| `aiThreshold` | number | 0.9 | Minimum AI score for an AI-only pair to be added as a predicted edge. Kept strict because the model over-scores well-studied hub proteins. |
+
+```bash
+curl -s http://127.0.0.1:8765/api/expand \
+  -H 'Content-Type: application/json' \
+  -d '{"proteins":"TP53, KRAS, EGFR","addNodes":10}'
+```
+
+`GET /api/expand` returns `{"aiAvailable": bool, "maxSeeds": 50, "maxAddNodes": 100, ...}`.
+
+### Response (`200`)
+
+```jsonc
+{
+  "seeds": ["TP53", "KRAS", "EGFR"],      // resolved names
+  "unresolved": [],                        // symbols STRING did not know
+  "nodes": [
+    { "id": "TP53", "seed": true, "stringId": "9606.ENSP00000269305",
+      "uniprot": "P04637", "name": "Cellular tumor antigen p53", "annotation": "..." }
+  ],
+  "edges": [
+    { "a": "KRAS", "b": "TP53", "weight": 0.954, "source": "string",
+      "stringScore": 0.954, "aiScore": null }
+  ],
+  "text": "node1\tnode2\tweight\nKRAS\tTP53\t0.954\n...",   // feed to /api/analyze
+  "ai": { "enabled": false, "used": false },
+  "summary": { "nodeCount": 13, "edgeCount": 21, "knownEdgeCount": 21,
+               "predictedEdgeCount": 0, "warnings": [] }
+}
+```
+
+`source` is `"string"` (known), `"predicted"` (AI only) or `"both"`. `weight` is
+the STRING score for known edges and the AI score for predicted-only edges.
+`nodes[].uniprot` and `name` can be `null` when UniProt has no reviewed entry or
+cannot be reached (a warning says so).
+
+### Errors
+
+Bad input (no proteins, more than 50, out-of-range numbers, nothing found) returns
+`400 { "error": "..." }`; a body over 32 KB returns `413`; STRING being unreachable
+returns `502`. If only the AI predictor fails, the known edges still come back
+with `ai.error` and a warning. Nothing is ever substituted for missing data.
+
+### AI predictor contract
+
+SPINNER calls `POST {SPINNER_PPI_PREDICTOR_URL}/predict` with
+`{"proteins": ["TP53", "MDM2"], "species": 9606, "pairs": null}` (at most 50
+proteins: all seeds first, then the best-connected neighbours) and expects
+`{"model": "name@version", "pairs": [{"a": "MDM2", "b": "TP53", "score": 0.93}],
+"unresolved": [], "elapsedMs": 1234}` with scores in `[0, 1]`.
+
+---
+
+## 4. Hand off to GeneTerrain (drug-target map)
 
 SPINNER stays **network-only**; gene-expression / attribution scoring lives in
 the separate **GeneTerrain** app (GTKM). The **Export → "Open in GeneTerrain"**
@@ -309,7 +379,9 @@ compose for either a human (button) or an agent (URL).
 | --- | --- | --- |
 | `GET` | `/` , `/index.html`, `/app.js`, `/styles.css` | Serve the explorer UI. |
 | `POST` | `/api/analyze` | Score an edge list; returns JSON. |
-| `OPTIONS` | `/api/analyze` | CORS preflight. |
+| `POST` | `/api/expand` | Build an edge list from seed proteins. |
+| `GET` | `/api/expand` | Report limits and whether AI predictions are available. |
+| `OPTIONS` | `/api/analyze`, `/api/expand` | CORS preflight. |
 
 Default bind is `127.0.0.1:8765` (`spinner-web --host … --port …`). Replace the
 host/port in the examples with wherever you run it.
