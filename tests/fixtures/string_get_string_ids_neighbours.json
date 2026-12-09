@@ -1,0 +1,47 @@
+[
+ {
+  "queryIndex": 0,
+  "queryItem": "9606.ENSP00000284694",
+  "stringId": "9606.ENSP00000284694",
+  "ncbiTaxonId": 9606,
+  "taxonName": "Homo sapiens",
+  "preferredName": "C10orf90",
+  "annotation": "(E2-independent) E3 ubiquitin-conjugating enzyme FATS; Tumor suppressor that is required to sustain G2/M checkpoint after DNA damage. Acts as a p53/TP53 activat"
+ },
+ {
+  "queryIndex": 1,
+  "queryItem": "9606.ENSP00000310406",
+  "stringId": "9606.ENSP00000310406",
+  "ncbiTaxonId": 9606,
+  "taxonName": "Homo sapiens",
+  "preferredName": "RIN1",
+  "annotation": "Ras and Rab interactor 1; Ras effector protein, which may serve as an inhibitory modulator of neuronal plasticity in aversive memory formation. Can affect Ras s"
+ },
+ {
+  "queryIndex": 2,
+  "queryItem": "9606.ENSP00000338770",
+  "stringId": "9606.ENSP00000338770",
+  "ncbiTaxonId": 9606,
+  "taxonName": "Homo sapiens",
+  "preferredName": "ZNF420",
+  "annotation": "Zinc finger protein 420; May be involved in transcriptional regulation."
+ },
+ {
+  "queryIndex": 3,
+  "queryItem": "9606.ENSP00000432743",
+  "stringId": "9606.ENSP00000432743",
+  "ncbiTaxonId": 9606,
+  "taxonName": "Homo sapiens",
+  "preferredName": "TP53AIP1",
+  "annotation": "P53-regulated apoptosis-inducing protein 1; May play an important role in mediating p53/TP53-dependent apoptosis."
+ },
+ {
+  "queryIndex": 4,
+  "queryItem": "9606.ENSP00000442460",
+  "stringId": "9606.ENSP00000442460",
+  "ncbiTaxonId": 9606,
+  "taxonName": "Homo sapiens",
+  "preferredName": "PTK6",
+  "annotation": "Protein-tyrosine kinase 6; Non-receptor tyrosine-protein kinase implicated in the regulation of a variety of signaling pathways that control the differentiation"
+ }
+]

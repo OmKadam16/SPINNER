@@ -1,4 +1,4 @@
-/* ============================================================
+/* =====================================================
    network SPINNER — scientific instrument aesthetic
    IBM Plex Sans / Mono · slate paper · single indigo accent
    ============================================================ */
@@ -34,6 +34,7 @@
 
   --route: #c98008;         /* amber — route */
   --route-soft: #f0b34a;
+  --ai-edge: #7c3aed;       /* violet — AI-predicted interactions */
 
   --good: #1d6b3b;
   --bad: #a32319;
@@ -99,6 +100,7 @@ body[data-theme="dark"] {
 
   --route: #f0b34a;
   --route-soft: #fcd58a;
+  --ai-edge: #b497ff;
 
   --good: #5fb079;
   --bad: #e8736b;
@@ -1540,7 +1542,8 @@ body.assistantOpen .assistantFab { opacity: 0; pointer-events: none; transform: 
   pointer-events: none;
   transition: opacity 180ms ease;
 }
-body.assistantOpen .assistantScrim { opacity: 1; pointer-events: auto; }
+body.assistantOpen #assistantScrim,
+body.structureOpen #structureScrim { opacity: 1; pointer-events: auto; }
 
 .assistantDrawer {
   position: fixed;
@@ -1560,7 +1563,7 @@ body.assistantOpen .assistantScrim { opacity: 1; pointer-events: auto; }
   will-change: transform;        /* promote to its own layer — no slide-in flicker */
   backface-visibility: hidden;
 }
-body.assistantOpen .assistantDrawer { transform: translateX(0); }
+body.assistantOpen #assistantDrawer { transform: translateX(0); }
 .assistantDrawer[aria-hidden="false"] { transform: translateX(0); }
 
 .assistantDrawerHeader {
@@ -2556,3 +2559,83 @@ sdd-site-footer:not(:defined) a { margin-right: 16px; color: inherit; }
   .resultsPanel.collapsed { bottom: var(--sdd-footer-h, 0px); }
   .assistantFab { bottom: calc(22px + var(--sdd-footer-h, 0px)); }
 }
+=======
+/* ===================== PROTEIN EXPANSION (Start from proteins, AI edges, 3D) ===================== */
+
+.seedBox { min-height: 56px; margin-bottom: 8px; }
+.railHint { margin: 6px 0 10px; color: var(--subtle); font-size: 11px; line-height: 1.4; }
+
+/* Source / AI-score / Seed columns only exist once a network was built from proteins. */
+.expandCol { display: none; }
+body.hasExpansion th.expandCol,
+body.hasExpansion td.expandCol { display: table-cell; }
+body.hasExpansion col.expandCol { display: table-column; }
+body.hasExpansion .edgeTable .colReason { width: 20%; }
+body.hasExpansion .edgeTable .colSource,
+body.hasExpansion .edgeTable .colAi { width: 10%; }
+
+.edge.predicted:not(.selected):not(.route):not(.match) { stroke: var(--ai-edge) !important; stroke-dasharray: 6 4; }
+.seedRing { fill: none; stroke: var(--accent); stroke-width: 1.6; pointer-events: none; }
+
+.legendKinds { display: grid; gap: 3px; margin-top: 6px; color: var(--muted); font-size: 10px; }
+.legendKinds svg { display: inline-block; width: 26px; height: 8px; margin-right: 6px; vertical-align: middle; }
+
+/* Compact Protein block in the selection-details popover */
+.proteinBox { display: grid; gap: 6px; padding: 0 10px 10px; font-size: 11.5px; }
+.proteinName { color: var(--ink); font-weight: 600; line-height: 1.35; }
+.proteinDesc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+.proteinDesc.expanded { display: block; max-height: 9em; overflow: auto; }
+.linkButton { justify-self: start; border: 0; padding: 0; background: none; color: var(--accent); font-size: 11.5px; }
+.linkButton:hover { background: none; text-decoration: underline; }
+.proteinLinks { display: flex; gap: 12px; }
+.proteinLinks a, .structureLinks a, .structureMeta a { color: var(--accent); }
+.structureOpenBtn { width: 100%; background: var(--accent); border-color: var(--accent); color: white; font-weight: 600; }
+.structureOpenBtn:hover { background: var(--accent); border-color: var(--accent); filter: brightness(1.1); }
+body[data-theme="dark"] .structureOpenBtn { color: #0b1020; }
+.structureNote { color: var(--muted); font-size: 11px; line-height: 1.4; }
+
+/* 3D structure slide-over (same drawer/scrim pattern as the Assistant) */
+.structureDrawer { width: min(560px, 96vw); z-index: 96; }
+body.structureOpen .structureDrawer { transform: translateX(0); }
+.structureDrawer .assistantDrawerTitle strong { display: flex; align-items: baseline; gap: 8px; font-size: 16px; }
+.structureToolbar { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.structureToolbar select { flex: 1; min-width: 0; }
+.structureToolbar .iconButton { flex: 0 0 auto; }
+.structureToolbar button:last-child { flex: 0 0 auto; white-space: nowrap; }
+.structureStage { position: relative; flex: 1; min-height: 240px; background: var(--surface-2); }
+.structureViewer { position: absolute; inset: 0; }
+.structureStatus {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.structureStatus button { pointer-events: auto; }
+.structureFoot { display: grid; gap: 4px; padding: 10px 16px 12px; border-top: 1px solid var(--line); background: var(--surface); font-size: 11.5px; color: var(--muted); }
+.structureMeta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.structureMeta:empty { display: none; }
+.structureLinks { display: inline-flex; gap: 12px; }
+.plddtKey { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; color: var(--muted); font-size: 10.5px; white-space: nowrap; }
+.plddtKey i { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 2px; vertical-align: middle; }
+.plddtKey[hidden] { display: none; }
+
+/* Build section: the Options disclosure reuses .inlineDetails */
+.seedOptions { margin-bottom: 8px; }
+.seedOptions[open] .grid2 { padding-bottom: 4px; }
+.expandCol { white-space: nowrap; }

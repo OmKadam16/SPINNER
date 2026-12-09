@@ -98,3 +98,12 @@ curl -s https://spinner.aimed-lab.org/api/analyze \
   persistent server (`spinner-web`) publicly, it is **not** limited.
 - Python serverless cold starts (scipy/pandas) take a few seconds on the first
   request after idle; the frontend's client-side fallback keeps the UI responsive.
+
+## Protein expansion (`api/expand.py`)
+`POST /api/expand` ships as a second, lightweight function (standard library
+only) and shares the rate limit and developer keys above, using the same per-IP
+bucket as `/api/analyze` (building a network and scoring it uses 2 requests). It calls the public
+STRING and UniProt APIs. To enable AI-predicted interactions, set
+`SPINNER_PPI_PREDICTOR_URL` to the base URL of a predictor service
+(`vercel env add SPINNER_PPI_PREDICTOR_URL production`); without it the option
+is simply disabled.

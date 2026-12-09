@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from io import StringIO
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, Iterable
 
 import numpy as np
 import pandas as pd
@@ -25,6 +25,16 @@ from wiper.io import build_adjacency as build_wiper_adjacency, normalize_interac
 from wiper.pathflow import path_usage_matrix
 from wiper.pipeline import WiperResult, run_wiper1, run_wiper2
 from wiper.stats import competition_rank_desc
+
+from .expand import (
+    MAX_BODY_BYTES,
+    ExpandError,
+    UpstreamError,
+    capabilities,
+    expand_request,
+    parse_content_length,
+    parse_symbols,
+)
 
 
 def _splitter(first_line: str) -> str:
@@ -122,9 +132,20 @@ def _winner_node_scores(
     *,
     iterations: int,
     sigma: float = 0.85,
+    seeds: Iterable[str] | None = None,
 ) -> list[dict[str, Any]]:
     nodes = sorted(set(edge_df["node_a"]).union(edge_df["node_b"]))
-    genes = pd.DataFrame({"gene": nodes, "seed_or_expand": ["S"] * len(nodes)})
+    # Seeds that are not in the network are ignored. With no usable seeds every
+    # node counts as a seed, exactly as before seeds were supported.
+    if isinstance(seeds, str):  # a client may send "TP53, KRAS" instead of a list
+        seeds = parse_symbols(seeds)
+    elif isinstance(seeds, (list, tuple, set)):
+        seeds = [s for s in seeds if isinstance(s, str)]
+    else:
+        seeds = None
+    seed_set = set(seeds or ()) & set(nodes)
+    seed_or_expand = ["S" if not seed_set or node in seed_set else "E" for node in nodes]
+    genes = pd.DataFrame({"gene": nodes, "seed_or_expand": seed_or_expand})
     interactions = edge_df.rename(
         columns={"node_a": "gene1", "node_b": "gene2", "weight": "weight"}
     )
@@ -141,6 +162,7 @@ def _winner_node_scores(
     winner0 = np.divide(score0, median0, out=np.zeros_like(score0), where=median0 > 0)
     winner = np.divide(score, median, out=np.zeros_like(score), where=median > 0)
     ranks = competition_rank_desc(winner)
+    origin = list(winner_result.seed_or_expand)
     return [
         {
             "id": node,
@@ -152,6 +174,7 @@ def _winner_node_scores(
             "winnerWeight": _clean(score[idx]),
             "logWinner": _clean(np.log2(winner[idx]) if winner[idx] > 0 else np.nan),
             "rank": int(ranks[idx]),
+            **({"isSeed": origin[idx] == "S"} if seed_set else {}),
         }
         for idx, node in enumerate(nodes)
     ]
@@ -181,8 +204,14 @@ def analyze_edges_text(
     include_novel: bool = False,
     device: str = "cpu",
     max_paths_per_pair: int = 1024,
+    seeds: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Score a pasted edge list with WIPER1 and WIPER2.
+
+    ``seeds`` names the nodes the user started from. They are passed to WINNER as
+    ``S`` and every other node as ``E`` (expansion), and the node records gain an
+    ``isSeed`` flag. Unknown seeds are ignored; without seeds every node is a
+    seed and the output is unchanged.
 
     Dense or heavily tied-weight graphs can overwhelm WIPER2's path
     enumeration — via the per-pair cap (``RuntimeError``) or by exploding an
@@ -235,7 +264,7 @@ def analyze_edges_text(
 
     node_scores: list[dict[str, Any]] = []
     try:
-        node_scores = _winner_node_scores(edge_df, iterations=iterations)
+        node_scores = _winner_node_scores(edge_df, iterations=iterations, seeds=seeds)
     except _WIPER2_OVERFLOW as exc:
         warnings.append(f"WINNER node scores skipped — {_describe_overflow(exc)}.")
     raw_rank = edge_df["weight"].rank(method="min", ascending=False).astype(int).to_numpy()
@@ -312,6 +341,9 @@ class WiperWebHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         path = PurePosixPath(self.path.split("?", 1)[0])
+        if str(path) == "/api/expand":
+            self._json(HTTPStatus.OK, capabilities())
+            return
         name = "index.html" if str(path) in {"/", "/index.html"} else path.name
         if name not in {"index.html", "app.js", "styles.css"}:
             self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
@@ -328,8 +360,17 @@ class WiperWebHandler(BaseHTTPRequestHandler):
         self._send(HTTPStatus.NO_CONTENT, b"", "text/plain; charset=utf-8")
 
     def do_POST(self) -> None:  # noqa: N802
-        if self.path.split("?", 1)[0] != "/api/analyze":
+        route = self.path.split("?", 1)[0]
+        if route not in {"/api/analyze", "/api/expand"}:
             self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
+            return
+        if route == "/api/expand":
+            try:
+                size = parse_content_length(self.headers.get("Content-Length"))
+            except ExpandError as exc:
+                self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+            self._expand(size)
             return
         size = int(self.headers.get("Content-Length", "0"))
         try:
@@ -340,11 +381,26 @@ class WiperWebHandler(BaseHTTPRequestHandler):
                 include_novel=bool(payload.get("includeNovel", False)),
                 device=str(payload.get("device", "cpu")),
                 max_paths_per_pair=int(payload.get("maxPathsPerPair", 1024)),
+                seeds=payload.get("seeds"),
             )
         except Exception as exc:  # pragma: no cover - exercised by browser
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return
         self._json(HTTPStatus.OK, result)
+
+    def _expand(self, size: int) -> None:
+        if size > MAX_BODY_BYTES:
+            self._json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "Request body is too large."})
+            return
+        try:
+            payload = json.loads(self.rfile.read(size).decode("utf-8"))
+            result = expand_request(payload)
+        except UpstreamError as exc:
+            self._json(HTTPStatus.BAD_GATEWAY, {"error": str(exc)})
+        except (ExpandError, ValueError) as exc:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+        else:
+            self._json(HTTPStatus.OK, result)
 
 
 def _raise_recursion_headroom() -> None:

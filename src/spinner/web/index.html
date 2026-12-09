@@ -78,6 +78,34 @@
             </button>
           </div>
 
+          <div class="sectionTitle"><span class="sectionRule"></span><span class="blockLabel">Start from proteins</span></div>
+          <textarea id="seedProteinsInput" class="seedBox" rows="2" spellcheck="false" placeholder="TP53, KRAS, EGFR"></textarea>
+          <label class="check">
+            <input id="seedIncludeAiInput" type="checkbox" disabled />
+            <span>Include AI predictions</span>
+          </label>
+          <p id="seedAiHint" class="railHint">Checking for an AI predictor…</p>
+          <details class="inlineDetails seedOptions">
+            <summary>Options</summary>
+            <div class="grid2">
+              <label>
+                <span>Neighbours</span>
+                <input id="seedNeighboursInput" type="number" min="0" max="100" value="10" />
+              </label>
+              <label>
+                <span>Confidence</span>
+                <input id="seedMinScoreInput" type="number" min="0" max="1" step="0.05" value="0.7" />
+              </label>
+            </div>
+          </details>
+          <div class="actionList">
+            <button id="seedBuildBtn" type="button" class="railAction primary">
+              <span class="railKey" aria-hidden="true">✦</span>
+              <span>Build network from proteins</span>
+            </button>
+          </div>
+          <p id="seedNotice" class="railHint" role="status" hidden></p>
+
           <div class="sectionTitle"><span class="sectionRule"></span><span class="blockLabel">Or load your own</span></div>
           <label class="filePick">
             <span>Network file</span>
@@ -439,12 +467,38 @@
           </header>
           <div id="chatLog" class="chatLog"></div>
           <div class="chatComposer">
-            <textarea id="chatInput" rows="3" spellcheck="false" placeholder="Ask the copilot (e.g. analyze a network &amp; rank monocyte drug targets) · or a direct command: top 10 WIPER2 edges · plan trip A to F"></textarea>
+            <textarea id="chatInput" rows="3" spellcheck="false" placeholder="Ask the copilot (e.g. analyze a network &amp; rank monocyte drug targets) · or a direct command: top 10 WIPER2 edges · plan trip A to F · start from TP53, KRAS, EGFR · add BRCA1 · structure TP53 · why TP53 · show AI edges"></textarea>
             <div class="chatComposerFoot">
               <span class="chatHint">⌘ ⏎ to send</span>
               <button id="chatApplyBtn" type="button">Send</button>
             </div>
           </div>
+        </aside>
+        <div id="structureScrim" class="assistantScrim" hidden></div>
+        <aside id="structureDrawer" class="assistantDrawer structureDrawer" aria-label="3D structure viewer" aria-hidden="true">
+          <header class="assistantDrawerHeader">
+            <div class="assistantDrawerTitle">
+              <div>
+                <strong><span id="structureTitle"></span><span id="structureBadge" class="searchScore"></span></strong>
+                <span id="structureSubtitle" class="assistantSubtitle"></span>
+              </div>
+            </div>
+            <button id="structureCloseBtn" type="button" class="assistantCloseBtn" aria-label="Close 3D structure viewer">×</button>
+          </header>
+          <div class="structureToolbar">
+            <button id="structurePrevBtn" type="button" class="iconButton" aria-label="Previous protein" title="Previous protein">‹</button>
+            <select id="structureSelect" aria-label="Protein in this network"></select>
+            <button id="structureNextBtn" type="button" class="iconButton" aria-label="Next protein" title="Next protein">›</button>
+            <button id="structureCenterBtn" type="button" title="Select this protein on the graph">Center on graph</button>
+          </div>
+          <div class="structureStage">
+            <div id="structureViewer" class="structureViewer"></div>
+            <div id="structureStatus" class="structureStatus" role="status" hidden></div>
+          </div>
+          <footer class="structureFoot">
+            <div id="structureLegend" class="plddtKey" hidden></div>
+            <div id="structureMeta" class="structureMeta"></div>
+          </footer>
         </aside>
         <div id="resultsResizeHandle" class="resizeHandle resizeHandleHorizontal" role="separator" aria-orientation="horizontal" aria-label="Resize results panel"></div>
 
@@ -474,6 +528,8 @@
                   <col class="colScore" />
                   <col class="colPath" />
                   <col class="colReason" />
+                  <col class="colSource expandCol" />
+                  <col class="colAi expandCol" />
                 </colgroup>
                 <thead>
                   <tr>
@@ -483,6 +539,8 @@
                     <th>WIPER2 UFC</th>
                     <th>Path load</th>
                     <th>Reason</th>
+                    <th class="expandCol">Source</th>
+                    <th class="expandCol">AI</th>
                   </tr>
                 </thead>
                 <tbody id="edgeRows"></tbody>
@@ -499,6 +557,7 @@
                     <th>WINNER W</th>
                     <th>Degree</th>
                     <th>Rank</th>
+                    <th class="expandCol">Seed</th>
                   </tr>
                 </thead>
                 <tbody id="nodeRows"></tbody>

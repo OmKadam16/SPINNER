@@ -44,6 +44,9 @@ const state = {
   nodePulse: null,
   positions: new Map(),
   layoutSignature: "",
+  expansion: null,
+  sourceFilter: "all",
+  structureNode: null,
 };
 
 const els = {
@@ -52,6 +55,13 @@ const els = {
   iterations: document.getElementById("iterationsInput"),
   device: document.getElementById("deviceInput"),
   includeNovel: document.getElementById("includeNovelInput"),
+  seedProteins: document.getElementById("seedProteinsInput"),
+  seedNeighbours: document.getElementById("seedNeighboursInput"),
+  seedMinScore: document.getElementById("seedMinScoreInput"),
+  seedIncludeAi: document.getElementById("seedIncludeAiInput"),
+  seedAiHint: document.getElementById("seedAiHint"),
+  seedBuild: document.getElementById("seedBuildBtn"),
+  seedNotice: document.getElementById("seedNotice"),
   themeToggle: document.getElementById("themeToggleBtn"),
   account: document.getElementById("accountBtn"),
   summary: document.getElementById("summary"),
@@ -283,6 +293,7 @@ function edgeTooltip(edge) {
       ${wiperWeightLine("WIPER2", edge.wiper2)}
       <div class="tipLine"><span>WIPER2 UFC</span><strong>${fmt(edge.wiper2 && edge.wiper2.ufc0)} -> ${fmt(edge.wiper2 && edge.wiper2.score)}</strong></div>
       <div class="tipLine"><span>Path load</span><strong>${fmt(edge.wiper2 && edge.wiper2.pathLoad)}</strong></div>
+      ${evidenceTipLine(edge)}
     </div>`;
 }
 
@@ -303,6 +314,7 @@ function nodeTooltip(node) {
       <div class="tipLine"><span>WINNER W</span><strong>${fmt(node.winnerInitialWeight)} -> ${fmt(node.winnerWeight)}</strong></div>
       <div class="tipLine"><span>Rank</span><strong>#${node.rank}</strong></div>
       <div class="tipLine"><span>Degree</span><strong>${node.degree}</strong></div>
+      ${state.expansion ? `<div class="tipLine"><span>Role</span><strong>${isSeedNode(node) ? "Seed" : "Expansion"}</strong></div>` : ""}
     </div>
     <div class="tipSubhead">Incident edge W[0] -> W[n]</div>
     <table class="tipTable"><thead><tr><th>Edge</th><th>WIPER1</th><th>WIPER2</th></tr></thead><tbody>${rows}</tbody></table>`;
@@ -463,7 +475,7 @@ function renderEdgeLegend(edges, minScore, maxScore) {
       <span>${fmt(values[1])}</span>
       <span>${fmt(values[2])}</span>
     </div>
-    <div class="legendMode">${scaleText}</div>`;
+    <div class="legendMode">${scaleText}</div>${expansionLegendHtml()}`;
 }
 
 function filterBy(items, mode, reader, topN, topPercent, threshold) {
@@ -504,7 +516,7 @@ function activeEdgeIds(nodeIds = activeNodeIds()) {
   );
   return new Set(
     state.data.edges
-      .filter((edge) => edgeIds.has(edge.id) && nodeIds.has(edge.source) && nodeIds.has(edge.target))
+      .filter((edge) => edgeIds.has(edge.id) && nodeIds.has(edge.source) && nodeIds.has(edge.target) && sourceAllows(edge))
       .map((edge) => edge.id),
   );
 }
@@ -893,7 +905,7 @@ function drawNetwork() {
     line.setAttribute("stroke-width", String(sz(edgeStrokeWidth(t))));
     line.setAttribute(
       "class",
-      `edge ${routeEdgeIds.has(edge.id) ? "route" : (state.plannedRoute ? "dim" : "")} ${state.selectedKind === "edge" && edge.id === state.selected ? "selected" : ""} ${state.searchMatches && state.searchMatches.edges.has(edge.id) ? "match" : ""} ${state.searchMatches && !state.searchMatches.edges.has(edge.id) ? "searchDim" : ""}`,
+      `edge ${routeEdgeIds.has(edge.id) ? "route" : (state.plannedRoute ? "dim" : "")} ${state.selectedKind === "edge" && edge.id === state.selected ? "selected" : ""} ${state.searchMatches && state.searchMatches.edges.has(edge.id) ? "match" : ""} ${state.searchMatches && !state.searchMatches.edges.has(edge.id) ? "searchDim" : ""} ${edgeSource(edge) === "predicted" ? "predicted" : ""}`,
     );
     line.addEventListener("mouseenter", (event) => showTooltip(event, edgeTooltip(edge)));
     line.addEventListener("mousemove", tooltipMove);
@@ -928,6 +940,15 @@ function drawNetwork() {
       pulseLayer.appendChild(pulse);
     }
     const screenR = activeNode || routeEndpoint ? radius + 3 : radius;
+    if (state.expansion && isSeedNode(node)) {
+      const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      ring.setAttribute("cx", p.x);
+      ring.setAttribute("cy", p.y);
+      ring.setAttribute("r", sz(screenR + 4));
+      ring.setAttribute("class", "seedRing");
+      ring.setAttribute("stroke-width", String(sz(1.6)));
+      group.appendChild(ring);
+    }
     const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
     circle.setAttribute("cx", p.x);
     circle.setAttribute("cy", p.y);
@@ -1101,14 +1122,17 @@ function renderTable() {
     row.addEventListener("click", () => {
       selectGraphItem("edge", edge.id, { updateSearch: true });
     });
-    const edgeName = edgeLabel(edge);
+    const edgeName = escapeHtml(edgeLabel(edge));
+    const info = edgeInfo(edge);
     row.innerHTML = `
       <td><strong>${edgeName}</strong><br>${edgeIds.has(edge.id) ? '<span class="badge">shown</span>' : '<span class="rank">hidden</span>'}</td>
       <td>${fmt(edge.rawWeight)}<br><span class="rank">#${edge.rawRank || "-"}</span></td>
       <td>${fmt(edge.wiper1 && edge.wiper1.score)}<br><span class="rank">#${(edge.wiper1 && edge.wiper1.rank) || "-"}</span></td>
       <td>${fmt(edge.wiper2 && edge.wiper2.score)}<br><span class="rank">#${(edge.wiper2 && edge.wiper2.rank) || "-"}</span></td>
       <td>${fmt(edge.wiper2 && edge.wiper2.pathLoad)}</td>
-      <td class="reason">${edgeReason(edge)}</td>`;
+      <td class="reason">${edgeReason(edge)}</td>
+      <td class="expandCol"${info && info.source === "predicted" ? ' title="AI-predicted, experimental"' : ""}>${info ? sourceShort(info.source) : "-"}</td>
+      <td class="expandCol">${info && info.aiScore !== null ? fmt(info.aiScore) : "-"}</td>`;
     els.rows.appendChild(row);
   });
   state.resultsCounts.edges = [edges.length, state.data.edges.length];
@@ -1134,7 +1158,8 @@ function renderNodesTable() {
       <td>${fmt(node.winner0)} -> ${fmt(node.winner)}</td>
       <td>${fmt(node.winnerInitialWeight)} -> ${fmt(node.winnerWeight)}</td>
       <td>${node.degree}</td>
-      <td>#${node.rank}</td>`;
+      <td>#${node.rank}</td>
+      <td class="expandCol">${state.expansion ? (isSeedNode(node) ? "Seed" : "Expansion") : "-"}</td>`;
     els.nodeRows.appendChild(row);
   });
   state.resultsCounts.nodes = [nodes.length, state.data.nodes.length];
@@ -1187,7 +1212,7 @@ function renderSelected() {
     lines.forEach(([label, value]) => {
       const div = document.createElement("div");
       div.className = "detailLine";
-      div.innerHTML = `<span>${label}</span><strong>${value}</strong>`;
+      div.innerHTML = `<span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong>`;
       els.selected.appendChild(div);
     });
     return;
@@ -1213,7 +1238,7 @@ function renderSelected() {
   lines.forEach(([label, value]) => {
     const div = document.createElement("div");
     div.className = "detailLine";
-    div.innerHTML = `<span>${label}</span><strong>${value}</strong>`;
+    div.innerHTML = `<span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong>`;
     els.selected.appendChild(div);
   });
 }
@@ -1270,6 +1295,12 @@ function renderExplorerDetails() {
         }
       }
     }
+    const info = edgeInfo(edge);
+    if (info) {
+      topRows.push(["Source", sourceLabel(info.source)]);
+      if (info.stringScore !== null) topRows.push(["STRING score", fmt(info.stringScore)]);
+      if (info.aiScore !== null) topRows.push(["AI score", fmt(info.aiScore)]);
+    }
     body.innerHTML = `
       <details open>
         <summary>${escapeHtml(edgeLabel(edge))}<span class="searchScore">${metricLabel()} ${m === "raw" ? "raw" : measureLabel}</span></summary>
@@ -1298,6 +1329,7 @@ function renderExplorerDetails() {
         ["Rank", `#${node.rank}`],
       ])}
     </details>
+    ${proteinDetailsHtml(node)}
     <details>
       <summary>Incident edge scores<span class="searchScore">${incident.length}</span></summary>
       ${detailLinesHtml(incident.map((item) => [
@@ -1305,6 +1337,7 @@ function renderExplorerDetails() {
         `${metricLabel()} ${fmt(edgeValue(item))}`,
       ]))}
     </details>`;
+  bindProteinBlock(body, node);
 }
 
 function searchItems(query) {
@@ -1626,11 +1659,14 @@ function render() {
 async function analyze() {
   els.summary.textContent = "Scoring...";
   els.summary.className = "";
+  // A network edited or replaced by hand is no longer the one built from proteins.
+  if (state.expansion && els.edgeText.value !== state.expansion.text) clearExpansion();
   const payload = {
     text: els.edgeText.value,
     iterations: Number(els.iterations.value) || 80,
     device: els.device.value,
     includeNovel: els.includeNovel.checked,
+    seeds: state.expansion ? state.expansion.seeds : undefined,
   };
   let response, result;
   try {
@@ -1795,6 +1831,9 @@ function edgeExportRows() {
     "nodeA", "nodeB", "rawWeight", "rawRank", "wiper1UFC", "wiper1W", "wiper1Rank",
     "wiper2UFC", "wiper2W", "wiper2Rank", "pathLoad", "shown",
   ]];
+  // Protein networks also export where each edge came from, so an AI-only
+  // prediction is never mistaken for STRING evidence outside SPINNER.
+  if (state.expansion) rows[0].push("evidence", "stringScore", "aiScore");
   const shown = activeEdgeIds();
   state.data.edges.forEach((edge) => rows.push([
     edge.source,
@@ -1809,14 +1848,22 @@ function edgeExportRows() {
     edge.wiper2 && edge.wiper2.rank,
     edge.wiper2 && edge.wiper2.pathLoad,
     shown.has(edge.id) ? "Yes" : "No",
+    ...(state.expansion ? expansionEdgeExport(edge) : []),
   ]));
   return rows;
+}
+
+function expansionEdgeExport(edge) {
+  const info = edgeInfo(edge);
+  if (!info) return ["", "", ""];
+  return [sourceLabel(info.source), info.stringScore, info.aiScore];
 }
 
 function nodeExportRows() {
   if (!state.data) return;
   const shown = activeNodeIds();
   const rows = [["node", "winner0UFC", "winnerUFC", "winner0W", "winnerW", "degree", "rank", "shown"]];
+  if (state.expansion) rows[0].push("role");
   state.data.nodes.forEach((node) => rows.push([
     node.id,
     node.winner0,
@@ -1826,6 +1873,7 @@ function nodeExportRows() {
     node.degree,
     node.rank,
     shown.has(node.id) ? "Yes" : "No",
+    ...(state.expansion ? [isSeedNode(node) ? "seed" : "expansion"] : []),
   ]));
   return rows;
 }
@@ -2058,6 +2106,7 @@ const AGENT_BASE = (() => {
 const AGENT_SESSION = "spinner-" + Math.floor((Date.now ? Date.now() : 0) % 1e9).toString(36);
 
 function isLocalUiCommand(text) {
+  if (parseAssistantCommand(text)) return true;
   // Only terse, imperative commands run locally. Anything sentence-like — long,
   // a question, or multi-clause — goes to the copilot, even if it happens to
   // contain a UI keyword ("analyze this network and rank targets…").
@@ -2075,6 +2124,9 @@ function applyChatInstruction() {
   if (!text) return;
   addChatMessage("user", text);
   els.chatInput.value = "";
+  // Protein commands (start from, add, structure, why, show AI edges) run offline.
+  const command = parseAssistantCommand(text);
+  if (command) { runAssistantCommand(command, text); return; }
   if (isLocalUiCommand(text)) { runLocalCommand(text); return; }
   runCopilot(text);
 }
@@ -2294,7 +2346,7 @@ function runLocalCommand(text) {
   } else {
     state.layoutSignature = "";
     render();
-    addChatMessage("agent", notes.length ? `Applied: ${notes.join("; ")}.` : "I can adjust scoring, filters, generator size, scale, and analysis settings from short commands.");
+    addChatMessage("agent", notes.length ? `Applied: ${notes.join("; ")}.` : "I can adjust scoring, filters, generator size, scale, and analysis settings from short commands, and build networks from proteins: start from TP53, KRAS, EGFR · add BRCA1 · structure TP53 · why TP53 · show AI edges.");
   }
 }
 
@@ -2545,6 +2597,575 @@ window.addEventListener("resize", () => {
     setSidebarCollapsed(true);
   }
 });
+// ===================== PROTEIN EXPANSION =====================
+// "Start from proteins" builds a network around a few seed proteins through
+// POST /api/expand (STRING, plus AI-predicted interactions when the server has a
+// predictor configured) and scores it with the normal /api/analyze path. The
+// per-edge source / AI score and per-node metadata live in state.expansion.
+
+const ALPHAFOLD_API = "https://alphafold.ebi.ac.uk/api/prediction/";
+const THREEDMOL = {
+  src: "https://cdn.jsdelivr.net/npm/3dmol@2.5.5/build/3Dmol-min.js",
+  integrity: "sha384-OsczYbldvrHgslr9fFp/i4GiLSeuw9l+QIlv99ITw8soOwXcoGeflFMLg+CU/X1d",
+};
+// AlphaFold's pLDDT confidence bands (read from the B-factor column of the model).
+const PLDDT_BANDS = [
+  { min: 90, color: 0x0053d6, label: "Very high (>90)", short: "&gt;90" },
+  { min: 70, color: 0x65cbf3, label: "Confident (70-90)", short: "70-90" },
+  { min: 50, color: 0xffdb13, label: "Low (50-70)", short: "50-70" },
+  { min: 0, color: 0xff7d45, label: "Very low (<50)", short: "&lt;50" },
+];
+const alphaFoldCache = new Map();
+let threeDmolPromise = null;
+let structureViewer = null;
+let structureToken = 0;
+
+function edgeInfo(edge) {
+  return state.expansion ? state.expansion.edges.get(edge.id) || null : null;
+}
+
+function edgeSource(edge) {
+  const info = edgeInfo(edge);
+  return info ? info.source : null;
+}
+
+function sourceLabel(source) {
+  if (source === "predicted") return "AI (experimental)";
+  return source === "both" ? "STRING + AI" : "STRING";
+}
+
+function sourceShort(source) {
+  if (source === "predicted") return "AI only";
+  return source === "both" ? "STRING + AI" : "STRING";
+}
+
+function sourceAllows(edge) {
+  if (!state.expansion || state.sourceFilter === "all") return true;
+  const source = edgeSource(edge);
+  return state.sourceFilter === "ai" ? source === "predicted" || source === "both" : source !== "predicted";
+}
+
+function isSeedNode(node) {
+  return state.expansion ? state.expansion.seedSet.has(node.id) : node.isSeed === true;
+}
+
+function nodeMeta(node) {
+  return state.expansion ? state.expansion.nodes.get(node.id) || null : null;
+}
+
+function evidenceTipLine(edge) {
+  const info = edgeInfo(edge);
+  if (!info) return "";
+  const ai = info.aiScore !== null ? ` · AI ${fmt(info.aiScore)}` : "";
+  return `<div class="tipLine"><span>Source</span><strong>${sourceLabel(info.source)}${ai}</strong></div>`;
+}
+
+function expansionLegendHtml() {
+  if (!state.expansion) return "";
+  const line = (stroke, dash) => `<svg viewBox="0 0 26 8" aria-hidden="true"><line x1="1" y1="4" x2="25" y2="4" stroke="${stroke}" stroke-width="2" stroke-linecap="round"${dash ? ` stroke-dasharray="${dash}"` : ""}></line></svg>`;
+  return `<div class="legendKinds">
+    <span>${line("var(--ink-2)")}Known (STRING)</span>
+    ${state.expansion.hasPredicted ? `<span>${line("var(--ai-edge)", "5 3")}AI-predicted only (experimental)</span>` : ""}
+    <span><svg viewBox="0 0 26 8" aria-hidden="true"><circle cx="13" cy="4" r="3.2" fill="none" stroke="var(--accent)" stroke-width="1.5"></circle></svg>Seed protein</span>
+  </div>`;
+}
+
+function syncExpansionUi() {
+  document.body.classList.toggle("hasExpansion", Boolean(state.expansion));
+}
+
+function clearExpansion() {
+  state.expansion = null;
+  state.sourceFilter = "all";
+  closeStructure();
+  syncExpansionUi();
+}
+
+function setExpansion(result) {
+  state.expansion = {
+    text: result.text,
+    seeds: result.seeds,
+    seedSet: new Set(result.seeds),
+    nodes: new Map(result.nodes.map((node) => [node.id, node])),
+    edges: new Map(result.edges.map((edge) => [`${edge.a}\t${edge.b}`, edge])),
+    hasPredicted: result.edges.some((edge) => edge.source === "predicted"),
+  };
+  state.sourceFilter = "all";
+  syncExpansionUi();
+}
+
+async function runExpansion(proteinsText) {
+  const proteins = (proteinsText || "").trim();
+  if (!proteins) {
+    const hint = "Enter at least one protein symbol, for example: TP53, KRAS, EGFR.";
+    els.seedNotice.textContent = hint;
+    els.seedNotice.hidden = false;
+    addChatMessage("agent", hint);
+    return false;
+  }
+  els.summary.textContent = "Fetching interactions...";
+  els.summary.className = "";
+  els.seedBuild.disabled = true;
+  els.seedNotice.hidden = true;
+  const number = (input) => (input.value === "" ? undefined : Number(input.value));
+  let response, result;
+  try {
+    response = await fetch(apiUrl("/api/expand"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        proteins,
+        addNodes: number(els.seedNeighbours),
+        minScore: number(els.seedMinScore),
+        includeAi: els.seedIncludeAi.checked && !els.seedIncludeAi.disabled,
+      }),
+    });
+    result = await response.json();
+  } catch (err) {
+    result = { error: `Could not reach the SPINNER server: ${err && err.message ? err.message : err}` };
+  } finally {
+    els.seedBuild.disabled = false;
+  }
+  if (!response || !response.ok) {
+    const message = result.error || "Protein expansion failed";
+    els.summary.textContent = message;
+    els.summary.className = "error";
+    addChatMessage("agent", message);
+    return false;
+  }
+  setExpansion(result);
+  els.seedProteins.value = result.seeds.join(", ");
+  els.edgeText.value = result.text;
+  await analyze();
+  const s = result.summary;
+  // Warnings (AI predictor down, symbols skipped, ...) must be visible without opening the Assistant.
+  els.seedNotice.textContent = s.warnings.join(" ");
+  els.seedNotice.hidden = !s.warnings.length;
+  const lines = [
+    `Built a network from ${result.seeds.join(", ")}: ${s.nodeCount} proteins and ${s.edgeCount} interactions ` +
+      `(${s.knownEdgeCount} known in STRING, ${s.predictedEdgeCount} AI-predicted only).`,
+    ...s.warnings,
+  ];
+  addChatMessage("agent", lines.join("\n"));
+  return true;
+}
+
+async function loadExpandCapabilities() {
+  let hint;
+  try {
+    const response = await fetch(apiUrl("/api/expand"));
+    const caps = await response.json();
+    els.seedIncludeAi.disabled = !caps.aiAvailable;
+    hint = caps.aiAvailable
+      ? "Experimental, score \u2265 0.9."
+      : "No AI predictor configured.";
+  } catch (_err) {
+    els.seedIncludeAi.disabled = true;
+    hint = "Needs the SPINNER server.";
+  }
+  if (els.seedIncludeAi.disabled) els.seedIncludeAi.checked = false;
+  els.seedAiHint.textContent = hint;
+}
+
+// ---- Node details: compact protein block ----
+
+function proteinDetailsHtml(node) {
+  const meta = nodeMeta(node);
+  if (!meta) return "";
+  const links = [];
+  if (meta.uniprot) {
+    links.push(`<a href="https://www.uniprot.org/uniprotkb/${encodeURIComponent(meta.uniprot)}" target="_blank" rel="noopener">UniProt ${escapeHtml(meta.uniprot)}</a>`);
+  }
+  if (meta.stringId) {
+    links.push(`<a href="https://string-db.org/network/${encodeURIComponent(meta.stringId)}" target="_blank" rel="noopener">STRING</a>`);
+  }
+  return `
+    <details open>
+      <summary>Protein<span class="searchScore">${isSeedNode(node) ? "seed" : "expansion"}</span></summary>
+      <div class="proteinBox">
+        ${meta.name ? `<div class="proteinName">${escapeHtml(meta.name)}</div>` : ""}
+        ${meta.annotation ? `<div class="proteinDesc" data-protein-desc>${escapeHtml(meta.annotation)}</div><button type="button" class="linkButton" data-protein-more hidden>more</button>` : ""}
+        ${links.length ? `<div class="proteinLinks">${links.join("")}</div>` : ""}
+        ${meta.uniprot
+          ? `<button type="button" class="structureOpenBtn" data-open-structure>View 3D structure</button>`
+          : `<div class="structureNote">No UniProt accession, so no 3D model.</div>`}
+      </div>
+    </details>`;
+}
+
+function bindProteinBlock(body, node) {
+  const desc = body.querySelector("[data-protein-desc]");
+  const more = body.querySelector("[data-protein-more]");
+  if (desc && more) {
+    more.hidden = desc.scrollHeight <= desc.clientHeight + 1;
+    more.addEventListener("click", () => {
+      const expanded = desc.classList.toggle("expanded");
+      more.textContent = expanded ? "less" : "more";
+    });
+  }
+  const open = body.querySelector("[data-open-structure]");
+  if (open) open.addEventListener("click", () => openStructure(node.id));
+}
+
+// ---- 3D structure viewer: a slide-over built on the Assistant drawer pattern ----
+
+const structureEls = {
+  drawer: document.getElementById("structureDrawer"),
+  scrim: document.getElementById("structureScrim"),
+  close: document.getElementById("structureCloseBtn"),
+  title: document.getElementById("structureTitle"),
+  badge: document.getElementById("structureBadge"),
+  subtitle: document.getElementById("structureSubtitle"),
+  select: document.getElementById("structureSelect"),
+  prev: document.getElementById("structurePrevBtn"),
+  next: document.getElementById("structureNextBtn"),
+  center: document.getElementById("structureCenterBtn"),
+  viewer: document.getElementById("structureViewer"),
+  status: document.getElementById("structureStatus"),
+  legend: document.getElementById("structureLegend"),
+  meta: document.getElementById("structureMeta"),
+};
+
+// Proteins of the current network that have a UniProt accession: seeds first, then by rank.
+function structureNodes() {
+  if (!state.data || !state.expansion) return [];
+  return state.data.nodes
+    .filter((node) => { const meta = nodeMeta(node); return meta && meta.uniprot; })
+    .sort((a, b) => Number(isSeedNode(b)) - Number(isSeedNode(a)) || a.rank - b.rank);
+}
+
+function openStructure(nodeId) {
+  const node = state.data && state.data.nodes.find((item) => item.id === nodeId);
+  const meta = node && nodeMeta(node);
+  if (!meta || !meta.uniprot) return false;
+  closeAssistant();
+  state.structureNode = nodeId;
+  document.body.classList.add("structureOpen");
+  structureEls.drawer.setAttribute("aria-hidden", "false");
+  structureEls.scrim.hidden = false;
+  renderStructurePanel();
+  setTimeout(() => { if (state.structureNode) structureEls.close.focus(); }, 220);
+  return true;
+}
+
+function closeStructure() {
+  if (!state.structureNode && !document.body.classList.contains("structureOpen")) return;
+  state.structureNode = null;
+  structureToken += 1;
+  document.body.classList.remove("structureOpen");
+  structureEls.drawer.setAttribute("aria-hidden", "true");
+  setTimeout(() => { if (!state.structureNode) structureEls.scrim.hidden = true; }, 200);
+  // Free the model but keep the one WebGL canvas for the next protein.
+  if (structureViewer) {
+    try { structureViewer.clear(); structureViewer.render(); } catch (_err) { /* viewer already gone */ }
+  }
+}
+
+function setStructureStatus(text, withRetry) {
+  const box = structureEls.status;
+  box.hidden = !text;
+  box.textContent = text || "";
+  if (text && withRetry) {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "Try again";
+    retry.addEventListener("click", () => loadStructure(state.structureNode));
+    box.appendChild(retry);
+  }
+}
+
+function renderStructurePanel() {
+  const node = state.data.nodes.find((item) => item.id === state.structureNode);
+  const meta = node && nodeMeta(node);
+  if (!meta) { closeStructure(); return; }
+  structureEls.title.textContent = node.id;
+  structureEls.badge.textContent = isSeedNode(node) ? "seed" : "expansion";
+  structureEls.subtitle.textContent = meta.name || "";
+  const list = structureNodes();
+  structureEls.select.innerHTML = list
+    .map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.id)}${isSeedNode(item) ? " · seed" : ""}</option>`)
+    .join("");
+  structureEls.select.value = node.id;
+  structureEls.prev.disabled = structureEls.next.disabled = list.length < 2;
+  loadStructure(node.id);
+}
+
+function stepStructure(delta) {
+  const list = structureNodes();
+  const at = list.findIndex((item) => item.id === state.structureNode);
+  if (at < 0 || list.length < 2) return;
+  state.structureNode = list[(at + delta + list.length) % list.length].id;
+  renderStructurePanel();
+}
+
+// 3Dmol.js is only fetched the first time the viewer is opened.
+function loadThreeDmol() {
+  if (window.$3Dmol) return Promise.resolve(window.$3Dmol);
+  if (!threeDmolPromise) {
+    threeDmolPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = THREEDMOL.src;
+      script.integrity = THREEDMOL.integrity;
+      script.crossOrigin = "anonymous";
+      script.onload = () => resolve(window.$3Dmol);
+      script.onerror = () => {
+        threeDmolPromise = null;
+        script.remove();
+        reject(new Error("the 3D viewer library could not be loaded"));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return threeDmolPromise;
+}
+
+async function fetchAlphaFoldModel(accession) {
+  if (alphaFoldCache.has(accession)) return alphaFoldCache.get(accession);
+  const response = await fetch(ALPHAFOLD_API + encodeURIComponent(accession));
+  if (response.status === 404) {
+    alphaFoldCache.set(accession, null);
+    return null;
+  }
+  if (!response.ok) throw new Error(`AlphaFold DB answered HTTP ${response.status}`);
+  const entries = await response.json();
+  const entry = (entries || []).find((item) => item.uniprotAccession === accession && item.pdbUrl)
+    || (entries || []).find((item) => item.pdbUrl);
+  let model = null;
+  if (entry) {
+    const pdb = await fetch(entry.pdbUrl);
+    if (!pdb.ok) throw new Error(`AlphaFold DB answered HTTP ${pdb.status} for the model file`);
+    model = { id: entry.modelEntityId, meanPlddt: entry.globalMetricValue, pdb: await pdb.text() };
+  }
+  alphaFoldCache.set(accession, model);
+  return model;
+}
+
+function plddtColor(atom) {
+  return PLDDT_BANDS.find((band) => atom.b >= band.min).color;
+}
+
+async function loadStructure(nodeId) {
+  const token = ++structureToken;
+  const node = state.data.nodes.find((item) => item.id === nodeId);
+  const meta = node && nodeMeta(node);
+  const accession = meta && meta.uniprot;
+  structureEls.meta.innerHTML = "";
+  structureEls.legend.hidden = true;
+  if (structureViewer) {
+    try { structureViewer.clear(); structureViewer.render(); } catch (_err) { /* viewer already gone */ }
+  }
+  if (!accession) {
+    setStructureStatus("No UniProt accession is known for this protein, so there is no model to show.");
+    return;
+  }
+  const uniprotLink = `<a href="https://www.uniprot.org/uniprotkb/${encodeURIComponent(accession)}" target="_blank" rel="noopener">UniProt ${escapeHtml(accession)}</a>`;
+  const stringLink = meta.stringId ? `<a href="https://string-db.org/network/${encodeURIComponent(meta.stringId)}" target="_blank" rel="noopener">STRING</a>` : "";
+  setStructureStatus("Loading the AlphaFold model...");
+  try {
+    const [lib, model] = await Promise.all([loadThreeDmol(), fetchAlphaFoldModel(accession)]);
+    if (token !== structureToken) return;
+    if (!model) {
+      setStructureStatus(`No AlphaFold model is available for UniProt ${accession}.`);
+      structureEls.meta.innerHTML = `<span class="structureLinks">${uniprotLink}${stringLink}</span>`;
+      return;
+    }
+    if (!structureViewer) structureViewer = lib.createViewer(structureEls.viewer, { backgroundAlpha: 0 });
+    structureViewer.clear();
+    structureViewer.addModel(model.pdb, "pdb");
+    structureViewer.setStyle({}, { cartoon: { colorfunc: plddtColor } });
+    structureViewer.resize();
+    structureViewer.zoomTo();
+    structureViewer.render();
+    setStructureStatus("");
+    structureEls.legend.hidden = false;
+    structureEls.meta.innerHTML = `<span><a href="https://alphafold.ebi.ac.uk/entry/${encodeURIComponent(accession)}" target="_blank" rel="noopener">${escapeHtml(model.id)}</a> · mean pLDDT ${fmt(model.meanPlddt, 1)}</span>
+      <span class="structureLinks">${uniprotLink}${stringLink}</span>`;
+  } catch (err) {
+    if (token === structureToken) setStructureStatus(`Could not load the structure: ${err && err.message ? err.message : err}`, true);
+  }
+}
+
+(function wireStructureDrawer() {
+  const e = structureEls;
+  e.legend.innerHTML = PLDDT_BANDS
+    .map((band) => `<span><i style="background:#${band.color.toString(16).padStart(6, "0")}"></i>${band.short}</span>`)
+    .join("") + "<span>pLDDT</span>";
+  e.close.addEventListener("click", closeStructure);
+  e.scrim.addEventListener("click", closeStructure);
+  e.prev.addEventListener("click", () => stepStructure(-1));
+  e.next.addEventListener("click", () => stepStructure(1));
+  e.select.addEventListener("change", () => {
+    state.structureNode = e.select.value;
+    renderStructurePanel();
+  });
+  e.center.addEventListener("click", () => {
+    const id = state.structureNode;
+    if (!id) return;
+    closeStructure();
+    selectGraphItem("node", id, { updateSearch: true, center: true });
+    state.detailsHidden = false;
+    renderExplorerDetails();
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && document.body.classList.contains("structureOpen")) closeStructure();
+  });
+  window.addEventListener("resize", () => {
+    if (structureViewer && state.structureNode) structureViewer.resize();
+  });
+})();
+
+// ---- Assistant: offline commands for the features above ----
+
+// Words that show a phrase is ordinary English rather than a list of protein
+// symbols, so "expand the network" still reaches the copilot as before.
+const NON_PROTEIN_WORDS = new Set([
+  "the", "a", "an", "of", "to", "with", "more", "all", "my", "this", "that", "it", "is", "not", "how", "what",
+  "network", "networks", "node", "nodes", "edge", "edges", "neighbour", "neighbours", "neighbor", "neighbors",
+  "protein", "proteins", "graph", "new", "another", "some", "few", "extra", "top", "route", "trip",
+]);
+
+function proteinTokens(text) {
+  const tokens = text.split(/[\s,;]+/).filter((token) => token && token.toLowerCase() !== "and");
+  const valid = tokens.length && tokens.length <= 50 && tokens.every(
+    (token) => /^[A-Za-z][A-Za-z0-9._-]{0,19}$/.test(token) && !NON_PROTEIN_WORDS.has(token.toLowerCase()),
+  );
+  return valid ? tokens : null;
+}
+
+// For the bare "add ..." and "expand ..." verbs every token must look like a
+// gene symbol as typed (has a digit, or is all upper-case), so "add labels"
+// or "expand colors" still reach the copilot.
+function geneSymbolTokens(text) {
+  const tokens = proteinTokens(text);
+  return tokens && tokens.every((token) => /\d/.test(token) || /^[A-Z][A-Z0-9._-]*$/.test(token)) ? tokens : null;
+}
+
+// Returns {type, ...} for the phrases the Assistant handles itself, else null.
+function parseAssistantCommand(text) {
+  const t = text.trim().replace(/\s+/g, " ");
+  if (!t || t.includes("?")) return null;
+  let m = t.match(/^(?:start from|start with|seed with|build (?:a |the )?(?:protein )?network (?:around|from|for))\s+(.+)$/i);
+  if (m) {
+    const proteins = proteinTokens(m[1]);
+    return proteins ? { type: "start", proteins } : null;
+  }
+  m = t.match(/^expand\s+(.+)$/i);
+  if (m) {
+    const proteins = geneSymbolTokens(m[1]);
+    return proteins ? { type: "start", proteins } : null;
+  }
+  m = t.match(/^add\s+(.+)$/i);
+  if (m) {
+    const proteins = geneSymbolTokens(m[1]);
+    return proteins ? { type: "add", proteins } : null;
+  }
+  m = t.match(/^(?:show\s+)?(?:3d|structure)(?:\s+structure)?(?:\s+(?:of|for))?\s+(\S+)$/i);
+  if (m) {
+    const proteins = proteinTokens(m[1]);
+    return proteins ? { type: "structure", protein: proteins[0] } : null;
+  }
+  m = t.match(/^show\s+(?:only\s+)?(ai|ai-predicted|predicted|known|string|all)(?:\s+only)?\s+(?:edges?|interactions?)$/i);
+  if (m) {
+    const word = m[1].toLowerCase();
+    return { type: "edges", filter: word === "all" ? "all" : word === "known" || word === "string" ? "known" : "ai" };
+  }
+  m = t.match(/^(?:why|explain)\s+(\S+)$/i);
+  if (m && findNodeId(m[1])) return { type: "why", protein: findNodeId(m[1]) };
+  return null;
+}
+
+function explainNode(node) {
+  const meta = nodeMeta(node);
+  const label = meta && meta.name ? `${node.id} (${meta.name})` : node.id;
+  const incident = state.data.edges
+    .filter((edge) => edge.source === node.id || edge.target === node.id)
+    .sort((a, b) => Number(edgeValue(b) || 0) - Number(edgeValue(a) || 0));
+  const lines = [];
+  if (state.expansion) {
+    if (isSeedNode(node)) {
+      lines.push(`${label} is one of your seed proteins: you started from it.`);
+    } else {
+      const seeds = [...new Set(incident.map((edge) => (edge.source === node.id ? edge.target : edge.source))
+        .filter((id) => state.expansion.seedSet.has(id)))];
+      lines.push(`${label} is an expansion protein, added because it interacts with ${seeds.length ? seeds.join(", ") : "your seeds"}.`);
+    }
+  }
+  const change = Number(node.winner) - Number(node.winner0);
+  const direction = Math.abs(change) < 0.005 ? "stays about the same" : change > 0 ? "rises" : "falls";
+  lines.push(
+    `WINNER ranks it #${node.rank} of ${state.data.nodes.length}. Its score ${direction} ` +
+    `(${fmt(node.winner0, 2)} before, ${fmt(node.winner, 2)} after propagation) with ${node.degree} connection${node.degree === 1 ? "" : "s"}.`,
+  );
+  if (incident.length) {
+    lines.push(`Strongest interactions by ${metricLabel()}:`);
+    incident.slice(0, 3).forEach((edge) => {
+      const other = edge.source === node.id ? edge.target : edge.source;
+      const info = edgeInfo(edge);
+      let evidence = `raw weight ${fmt(edge.rawWeight)}`;
+      if (info && info.source === "string") evidence = `known in STRING (${fmt(info.stringScore)})`;
+      else if (info && info.source === "predicted") evidence = `AI-predicted only (${fmt(info.aiScore)}), not in STRING at this confidence`;
+      else if (info) evidence = `known in STRING (${fmt(info.stringScore)}) and supported by AI (${fmt(info.aiScore)})`;
+      lines.push(`  - ${other}: ${evidence}; ${metricLabel()} ${fmt(edgeValue(edge))}`);
+    });
+  }
+  return lines.join("\n");
+}
+
+async function runAssistantCommand(command, text) {
+  if (command.type === "start" || command.type === "add") {
+    const seeds = command.type === "add" && state.expansion ? state.expansion.seeds : [];
+    await runExpansion([...seeds, ...command.proteins].join(", "));
+    return;
+  }
+  if (command.type === "edges") {
+    if (!state.expansion) {
+      if (command.filter === "all") runLocalCommand(text);
+      else addChatMessage("agent", "This network was not built from proteins, so its edges have no STRING or AI source to filter by. Try: start from TP53, KRAS, EGFR.");
+      return;
+    }
+    const previous = state.sourceFilter;
+    state.sourceFilter = command.filter;
+    if (command.filter === "all") setSegment("edgeFilterSegments", "edgeFilter", "all", "data-mode");
+    const shown = activeEdgeIds(activeNodeIds()).size;
+    if (!shown) {
+      state.sourceFilter = previous;
+      addChatMessage("agent", "No AI-predicted edges in this network. Tick Include AI predictions (needs a configured predictor) and rebuild.");
+      return;
+    }
+    render();
+    const what = { all: "all edges", known: "known STRING edges", ai: "edges supported by the AI predictor" }[command.filter];
+    addChatMessage("agent", `Showing ${what} (${shown}).`);
+    return;
+  }
+  if (!state.data) {
+    addChatMessage("agent", "Build a network first, for example: start from TP53, KRAS, EGFR.");
+    return;
+  }
+  const id = findNodeId(command.protein);
+  const node = id && state.data.nodes.find((item) => item.id === id);
+  if (!node) {
+    addChatMessage("agent", `I could not find ${command.protein} in the current network.`);
+    return;
+  }
+  if (command.type === "why") {
+    addChatMessage("agent", explainNode(node));
+    return;
+  }
+  const meta = nodeMeta(node);
+  if (!meta || !meta.uniprot) {
+    addChatMessage("agent", `${node.id} has no UniProt accession here, so there is no 3D model to show. Structures are available for networks built with Start from proteins.`);
+    return;
+  }
+  openStructure(node.id);
+  addChatMessage("agent", `Opened the AlphaFold 3D structure for ${node.id} (UniProt ${meta.uniprot}).`);
+}
+
+els.seedBuild.addEventListener("click", () => runExpansion(els.seedProteins.value));
+els.seedProteins.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) runExpansion(els.seedProteins.value);
+});
+loadExpandCapabilities();
+
 // ===================== DEEP-LINK LOADER =====================
 // Upstream tools can hand SPINNER an edge list at boot via any of:
 //
@@ -2688,7 +3309,7 @@ function bootDeepLink() {
 }
 
 bootDeepLink();
-addChatMessage("agent", "Tell me how to shape the network: choose WIPER1 or WIPER2, show top N edges, plan a trip from A to F, generate a scale-free graph, run Geneterrain, or analyze the current input.");
+addChatMessage("agent", "Tell me how to shape the network: choose WIPER1 or WIPER2, show top N edges, plan a trip from A to F, generate a scale-free graph, run Geneterrain, or analyze the current input. You can also start from proteins: \"start from TP53, KRAS, EGFR\", \"add BRCA1\", \"structure TP53\", \"why TP53\", \"show AI edges\".");
 
 // ===================== ASSISTANT DRAWER =====================
 function openAssistant() {

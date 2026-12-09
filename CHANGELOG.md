@@ -1,5 +1,44 @@
 # Changelog
 
+## 1.146 - 2026-12-07
+
+Start from a few proteins: known and AI-predicted interactions, seeds, and 3D structures.
+
+- **`POST /api/expand`** (local server and a new `api/expand.py` Vercel function).
+  Give it gene symbols and it resolves them in STRING, adds the best-connected
+  neighbours, and returns a weighted edge list plus node metadata (protein name,
+  description, UniProt accession), ready for `/api/analyze`. `GET /api/expand`
+  reports the limits and whether AI predictions are available. At most 50 seeds
+  and 100 added neighbours; errors are JSON, and nothing is ever invented when
+  STRING is unreachable. The new `spinner.expand` module uses only the standard library.
+- **Optional AI layer.** When `SPINNER_PPI_PREDICTOR_URL` points at a predictor
+  service, pair scores are attached to known edges and confident pairs STRING
+  does not know are added as `predicted` edges. Without the variable the option
+  is disabled and everything else works as before. AI-only edges need a score of
+  at least 0.9 (`aiThreshold`, configurable per request), AI scoring covers at
+  most 15 proteins (seeds first, then the best-connected neighbours), and AI
+  edges are labelled experimental.
+- **Seeds in scoring.** `/api/analyze` and `analyze_edges_text` accept `seeds`:
+  they are passed to WINNER as `S`, every other node as `E`, and node records gain
+  `isSeed`. Without seeds the output is unchanged. WINNER's current `run_winner`
+  does not use the S/E labels when scoring, so seeds currently change the labels
+  and display (`isSeed`, rings, Seed column) but not the WINNER scores; the
+  labels are passed through so scoring can use them once WINNER does.
+- **Rate limit.** `/api/expand` shares the per-IP rate-limit bucket with
+  `/api/analyze`, so building a network and scoring it uses 2 requests.
+- **Explorer.** A "Start from proteins" section in the Build panel; seed rings;
+  AI-only edges drawn dashed with legend entries in the size dock; Source, AI
+  score and Seed columns in the tables (shown only for networks built from
+  proteins); protein name, description, UniProt and STRING links in the node
+  details, with an AlphaFold structure viewer (3Dmol.js loaded on demand from a
+  pinned, integrity-checked CDN URL, coloured by pLDDT).
+- **Assistant.** New offline commands: `start from TP53, KRAS, EGFR`, `add BRCA1`,
+  `structure TP53`, `why TP53`, `show AI edges` / `known edges` / `all edges`.
+- The rate limit and developer-key checks moved from `api/analyze.py` into
+  `spinner/access.py` so both functions share them; behaviour is unchanged.
+- Protein and edge names shown in the results tables and selection details are now
+  HTML-escaped.
+
 ## 1.145 - 2026-12-01
 
 Developer keys can also live in one variable per partner.

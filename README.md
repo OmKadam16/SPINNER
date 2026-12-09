@@ -29,6 +29,49 @@ force-directed and organic alternatives in the browser.
 - Score edges with WIPER1 or WIPER2 (with optional WIPER1 novel-edge expansion) and nodes with the real WINNER Python package.
 - Honor the **Iterations** input as a hard cap on the force layout — no ticks skipped.
 
+### Start from proteins (new in 1.146)
+
+You don't need an edge list to begin. Type a few gene symbols and SPINNER builds the network around them, then scores it with WIPER and WINNER as usual.
+
+![TP53, KRAS and EGFR expanded into a scored network, with TP53's details open](docs/images/start-from-proteins-network.jpg)
+
+**How it works**
+
+1. **Type your proteins.** Enter symbols such as `TP53, KRAS, EGFR` under **Start from proteins** in the Build panel, then press **Build network from proteins**.
+2. **SPINNER fetches the neighbourhood.** It looks the proteins up in [STRING](https://string-db.org) and adds their best-connected partners. Each edge's weight is STRING's combined confidence score. You can change the number of neighbours and the minimum score under **Options**.
+3. **Optionally, AI adds predictions.** With **Include AI predictions** on, a protein language model ([PLM-interact](https://huggingface.co/danliu1226/PLM-interact-35M-humanV11)) scores every pair:
+   - Known edges gain an AI score.
+   - Pairs STRING doesn't list are added as **dashed violet edges**, but only when the AI score is at least 0.9.
+   - AI-only edges are labelled *experimental* everywhere: in the legend, the tables and the exports.
+4. **WIPER and WINNER score the network.** The proteins you typed are the seeds. They get a ring on the graph and are marked `S` for WINNER; every other node is `E`.
+
+![The Start from proteins section of the Build panel](docs/images/start-from-proteins-panel.jpg)
+
+**Look at a protein in 3D**
+
+Click any protein to see its name, description, and UniProt and STRING links. Press **View 3D structure** to open its [AlphaFold](https://alphafold.ebi.ac.uk) model. You can rotate and zoom it, and it's coloured by pLDDT, AlphaFold's confidence score. You can step through the network's proteins without closing the viewer.
+
+![TP53's AlphaFold structure, coloured by confidence](docs/images/alphafold-3d-viewer.jpg)
+
+**Ask the Assistant.** It understands these commands without a language model:
+
+| Command | What it does |
+|---|---|
+| `start from TP53, KRAS, EGFR` | Builds a network from these proteins |
+| `add BRCA1` | Adds a protein and rebuilds |
+| `structure TP53` | Opens the 3D viewer |
+| `why TP53` | Explains a protein's rank |
+| `show AI edges` / `known edges` / `all edges` | Filters the edges by evidence |
+
+**Good to know**
+
+- **AI scores are predictions, not evidence.** The model tends to over-score well-studied "hub" proteins, so treat AI-only edges as leads to check.
+- **Seeds change only labels and display for now.** WINNER's current `run_winner` doesn't use the S/E labels when scoring. They're passed through so scoring can use them once WINNER does.
+- **AI is optional.** It's on only when the server sets `SPINNER_PPI_PREDICTOR_URL`; see [`docs/INTEGRATION.md`](docs/INTEGRATION.md). Without it, everything else works.
+- **Exports include the evidence.** For protein networks, edge exports carry the source (STRING, AI or both) and both scores. Node exports mark each protein as a seed or an expansion.
+
+![The same network in dark mode](docs/images/network-dark.jpg)
+
 ### Map-first network explorer
 - Google-Maps-style canvas: floating search box top-left, gear + fullscreen top-right, `+ / −` zoom stack bottom-right.
 - Gridded SVG canvas (20 px fine, 100 px major) that pans and zooms with the graph in both light and dark themes.
@@ -63,7 +106,7 @@ force-directed and organic alternatives in the browser.
 ### Reliability
 - Client-side `/api/analyze` fallback synthesizes plausible WIPER1 / WIPER2 / path-load values when the Python backend is unreachable, so static previews still render a network.
 
-See [`CHANGELOG.md`](CHANGELOG.md) for the full release notes (current: 1.110).
+See [`CHANGELOG.md`](CHANGELOG.md) for the full release notes (current: 1.146).
 
 ## How SPINNER Uses WINNER and WIPER
 
@@ -196,12 +239,17 @@ curl -s http://127.0.0.1:8765/api/analyze \
 ```
 
 Request body: `text` (required), `iterations` (default 80), `includeNovel`
-(default false), `device` (default `"cpu"`), `maxPathsPerPair` (default 1024).
+(default false), `device` (default `"cpu"`), `maxPathsPerPair` (default 1024),
+`seeds` (optional list of node names that are the seeds).
 The response has `nodes`, `edges`, and a `summary` carrying
 `wiper1Available` / `wiper2Available` / `winnerAvailable` flags and, on dense
 graphs where an engine is skipped, a `summary.warnings` array — the request
 still returns `200` with raw edges plus whatever scored. Full schema in
 [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
+
+`POST /api/expand` builds the edge list for you from a few proteins (STRING,
+plus AI predictions when configured) and returns it in a form `/api/analyze`
+accepts; see [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
 
 ## License
 
